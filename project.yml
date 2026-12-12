@@ -1,0 +1,39 @@
+name: InfraForgeProbe
+options:
+  deploymentTarget:
+    iOS: '26.0'
+packages:
+  InfraForgeKit:
+    path: Packages/InfraForgeKit
+targets:
+  InfraForgeProbe:
+    type: application
+    platform: iOS
+    sources: [App/Probe]
+    dependencies:
+      - package: InfraForgeKit
+        product: InfraForgeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.infraforge.probe
+        MARKETING_VERSION: '0.1.0'
+        CURRENT_PROJECT_VERSION: '1'
+        SWIFT_VERSION: '6.0'
+        TARGETED_DEVICE_FAMILY: '1,2'
+    info:
+      path: App/Probe/Info.plist
+      properties:
+        CFBundleDisplayName: InfraForge Probe
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: InfraForge connects to servers on your network that you add.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight

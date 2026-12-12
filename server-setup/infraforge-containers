@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+# Runs as root through one sudoers rule that forbids arguments. It selects fields on the
+# server: environment, command lines, mounts and arbitrary labels never leave the host.
+PATH=/usr/local/bin:/usr/bin:/bin
+export PATH
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG
+exec docker ps --all --no-trunc --format '{"id":{{json .ID}},"name":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},"project":{{json (.Label "com.docker.compose.project")}},"service":{{json (.Label "com.docker.compose.service")}}}'

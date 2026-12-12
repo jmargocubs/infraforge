@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+# The only command InfraForge's restricted SSH key can run. It ignores every argument and
+# SSH_ORIGINAL_COMMAND, and prints one JSON document of non-secret facts.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+LC_ALL=C
+export PATH LC_ALL
+
+num() {
+    case "$1" in
+        '' | *[!0-9.]*) printf 'null' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+kernel=$(uname -srm | tr -cd 'A-Za-z0-9._ +-')
+uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+load1=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)
+mem_total=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+mem_avail=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null)
+disk=$(df -Pk / 2>/dev/null | awk 'NR==2{print $2" "$4}')
+
+if rows=$(sudo -n /usr/local/libexec/infraforge-containers 2>/dev/null); then
+    containers="[$(printf '%s' "$rows" | paste -sd, -)]"
+else
+    containers=null
+fi
+
+printf '{"schema":1,"kernel":"%s","uptimeSeconds":%s,"load1":%s,"memoryTotalKB":%s,"memoryAvailableKB":%s,"diskTotalKB":%s,"diskAvailableKB":%s,"containers":%s}\n' \
+    "$kernel" "$(num "$uptime")" "$(num "$load1")" "$(num "$mem_total")" "$(num "$mem_avail")" \
+    "$(num "${disk% *}")" "$(num "${disk#* }")" "$containers"

@@ -1,0 +1,94 @@
+name: Candidate CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-tests:
+    name: Secret guard and Swift tests
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Reject credential and signing files
+        shell: bash
+        run: |
+          if find . -type f \
+            \( -name '.env*' -o -name 'Local.xcconfig' -o -name '*.p8' \
+               -o -name '*.p12' -o -name '*.cer' -o -name '*.pem' \
+               -o -name '*.mobileprovision' -o -name '*.xcarchive' -o -name '*.ipa' \) \
+            -print -quit | grep -q .; then
+            echo 'Credential, signing, or release artifact found in candidate.' >&2
+            exit 1
+          fi
+
+      - name: Install Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.12'
+
+      - name: Install pinned Gitleaks CLI
+        run: go install github.com/gitleaks/gitleaks/v8@v8.30.1
+
+      - name: Scan candidate source
+        run: '$(go env GOPATH)/bin/gitleaks dir . --redact=100'
+
+      - name: Run Swift package tests
+        working-directory: Packages/InfraForgeKit
+        run: swift test -j 2
+
+      - name: Install verified XcodeGen
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip' \
+            -o "$RUNNER_TEMP/xcodegen.zip"
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  '"$RUNNER_TEMP/xcodegen.zip" \
+            | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/xcodegen-unpack" "$RUNNER_TEMP/xcodegen-prefix"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-unpack"
+          "$RUNNER_TEMP/xcodegen-unpack/xcodegen/install.sh" "$RUNNER_TEMP/xcodegen-prefix"
+          echo "$RUNNER_TEMP/xcodegen-prefix/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen-prefix/bin/xcodegen" --version
+
+      - name: Build unsigned iOS IPA
+        if: github.event_name == 'workflow_dispatch'
+        run: scripts/build-ipa.sh
+
+      - name: Verify IPA archive and SHA-256
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ipa=$(find artifacts -maxdepth 1 -type f -name '*-unsigned.ipa' -print -quit)
+          test -n "$ipa"
+          unzip -tq "$ipa"
+          if unzip -Z1 "$ipa" | grep -E '(^|/)(_CodeSignature/|embedded\.mobileprovision$)' >/dev/null; then
+            echo 'Unsigned IPA unexpectedly contains a signature or provisioning profile.' >&2
+            exit 1
+          fi
+          shasum -a 256 "$ipa" > "$ipa.sha256"
+          shasum -a 256 -c "$ipa.sha256"
+
+      - name: Upload unsigned IPA and checksum
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: InfraForge-unsigned-ipa-${{ github.run_number }}
+          path: |
+            artifacts/*-unsigned.ipa
+            artifacts/*-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
